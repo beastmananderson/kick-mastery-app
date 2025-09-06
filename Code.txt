@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Form & Kick Mastery</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-neutral-900 text-white min-h-screen">
+  <div class="max-w-xl mx-auto p-5">
+    <h1 class="text-3xl font-extrabold">Form & Kick Mastery</h1>
+    <p class="mt-2 text-sm opacity-80">
+      “I fear not the man who has practiced 10,000 kicks once, but I fear the man who has practiced one kick
+      10,000 times.” — Bruce Lee
+    </p>
+
+    <!-- AUTH -->
+    <div id="authBox" class="mt-6 space-y-3">
+      <div class="flex gap-2">
+        <input id="email" type="email" placeholder="Email" class="flex-1 px-3 py-2 rounded bg-neutral-800">
+        <input id="password" type="password" placeholder="Password" class="flex-1 px-3 py-2 rounded bg-neutral-800">
+      </div>
+      <div class="flex gap-2">
+        <button id="signupBtn" class="px-3 py-2 rounded bg-blue-600 hover:bg-blue-700">Sign up</button>
+        <button id="loginBtn" class="px-3 py-2 rounded bg-emerald-600 hover:bg-emerald-700">Log in</button>
+      </div>
+    </div>
+
+    <div id="userBox" class="mt-6 hidden">
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="text-sm opacity-80">Signed in as</p>
+          <p id="who" class="font-bold"></p>
+        </div>
+        <button id="logoutBtn" class="px-3 py-2 rounded bg-red-600 hover:bg-red-700">Log out</button>
+      </div>
+
+      <!-- KICK LOGGER -->
+      <div class="mt-6 p-4 rounded bg-neutral-800">
+        <h2 class="font-bold text-xl mb-3">Add Kicks</h2>
+        <div class="flex gap-2 mb-2">
+          <input id="style" type="text" placeholder="Style (Front, Roundhouse…)" class="flex-1 px-3 py-2 rounded bg-neutral-900">
+          <input id="count" type="number" min="1" placeholder="Reps" class="w-28 px-3 py-2 rounded bg-neutral-900">
+        </div>
+        <button id="logBtn" class="px-3 py-2 rounded bg-indigo-600 hover:bg-indigo-700">Log Kicks</button>
+        <p id="status" class="mt-3 text-sm"></p>
+      </div>
+
+      <!-- TOTALS -->
+      <div class="mt-6 p-4 rounded bg-neutral-800">
+        <h2 class="font-bold text-xl mb-3">Your Totals</h2>
+        <div id="totals" class="space-y-2 text-sm"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase (ESM) -->
+  <script type="module">
+    // Firebase SDKs (no npm; works on GitHub Pages)
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getAuth, onAuthStateChanged,
+      createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import {
+      getFirestore, doc, setDoc, getDoc, updateDoc, increment, collection, getDocs
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // 🔑 Your Firebase config (from your screenshot)
+    const firebaseConfig = {
+      apiKey: "AIzaSyA9VL4g-fBOBV1D6IsnCRR4JjmJBMYWRuE",
+      authDomain: "kick-mastery.firebaseapp.com",
+      projectId: "kick-mastery",
+      storageBucket: "kick-mastery.firebasestorage.app",
+      messagingSenderId: "869071183896",
+      appId: "1:869071183896:web:a0516b4100e5757249a36d"
+    };
+
+    // Init
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // UI refs
+    const authBox   = document.getElementById('authBox');
+    const userBox   = document.getElementById('userBox');
+    const who       = document.getElementById('who');
+    const emailEl   = document.getElementById('email');
+    const passEl    = document.getElementById('password');
+    const styleEl   = document.getElementById('style');
+    const countEl   = document.getElementById('count');
+    const statusEl  = document.getElementById('status');
+    const totalsEl  = document.getElementById('totals');
+
+    // Helpers
+    function todayId() {
+      const d = new Date();
+      const mm = String(d.getMonth()+1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${d.getFullYear()}-${mm}-${dd}`;
+    }
+
+    async function ensureUserDoc(uid, email) {
+      const ref = doc(db, "users", uid);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, { email, createdAt: Date.now() });
+      }
+    }
+
+    async function refreshTotals(uid) {
+      totalsEl.innerHTML = "Loading…";
+      const stylesCol = collection(db, "users", uid, "styles");
+      const qs = await getDocs(stylesCol);
+      if (qs.empty) {
+        totalsEl.innerHTML = "<em>No styles yet. Log your first kicks!</em>";
+        return;
+      }
+      let html = "";
+      qs.forEach(docSnap => {
+        const d = docSnap.data();
+        html += `
+          <div class="flex justify-between border-b border-neutral-700 pb-1">
+            <span class="font-semibold">${docSnap.id}</span>
+            <span>Total: ${d.total || 0}</span>
+          </div>`;
+      });
+      totalsEl.innerHTML = html;
+    }
+
+    // Auth state
+    onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        authBox.classList.add('hidden');
+        userBox.classList.remove('hidden');
+        who.textContent = user.email || user.uid;
+        await ensureUserDoc(user.uid, user.email || "");
+        await refreshTotals(user.uid);
+      } else {
+        userBox.classList.add('hidden');
+        authBox.classList.remove('hidden');
+      }
+    });
+
+    // Buttons
+    document.getElementById('signupBtn').onclick = async () => {
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, emailEl.value, passEl.value);
+        alert("Account created!");
+      } catch (e) { alert(e.message); }
+    };
+
+    document.getElementById('loginBtn').onclick = async () => {
+      try {
+        await signInWithEmailAndPassword(auth, emailEl.value, passEl.value);
+      } catch (e) { alert(e.message); }
+    };
+
+    document.getElementById('logoutBtn').onclick = async () => {
+      await signOut(auth);
+    };
+
+    document.getElementById('logBtn').onclick = async () => {
+      const user = auth.currentUser;
+      if (!user) return alert("Log in first.");
+      const style = (styleEl.value || "").trim();
+      const n = parseInt(countEl.value, 10);
+      if (!style || !n || n <= 0) return alert("Enter a style and a positive number.");
+
+      statusEl.textContent = "Saving…";
+      const styleRef = doc(db, "users", user.uid, "styles", style);
+      const dayRef   = doc(db, "users", user.uid, "styles", style, "daily", todayId());
+
+      // Ensure style exists then increment totals + today's count
+      await setDoc(styleRef, { total: 0 }, { merge: true });
+      await updateDoc(styleRef, { total: increment(n) });
+      await setDoc(dayRef, { count: increment(n) }, { merge: true });
+
+      statusEl.textContent = `Logged ${n} ${style} kicks today.`;
+      countEl.value = "";
+      await refreshTotals(user.uid);
+    };
+  </script>
+</body>
+</html>
